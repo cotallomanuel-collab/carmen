@@ -62,15 +62,6 @@
 </head>
 <body>
 <div id="loading"><div class="win"><div class="bar">cargando…</div></div></div>
-<div id="aviso" hidden>
-  <div class="win" role="dialog" aria-labelledby="avisoT">
-    <div class="bar" id="avisoT">antes de entrar</div>
-    <div class="in">
-      <p>Esta guía incluye imágenes y textos que hablan de violencia, muerte y sexo. Puedes leerlo todo como lista de texto si prefieres no ver las imágenes.</p>
-      <button class="pdbtn" id="entrar">entrar</button> <button class="pdbtn" id="entrarLista">leer como lista</button>
-    </div>
-  </div>
-</div>
 
 <div id="stage">
   <img id="wallimg" src="pared_completa.jpg" alt="Pared de pósters de la habitación de Byakkoya" draggable="false">
@@ -105,7 +96,7 @@ const F = {x0: Math.min(...P.map(p => p.x0)) - 0.01, y0: Math.min(...P.map(p => 
            x1: Math.max(...P.map(p => p.x1)) + 0.01, y1: Math.max(...P.map(p => p.y1)) + 0.012};
 
 const stage = $('stage'), img = $('wallimg'), lift = $('lift'), net = $('net'), bubble = $('bubble'), panel = $('panel'), lista = $('lista');
-let started = false, current = null, hub = null, hover = null, origin = null;   // origin: punto exacto del clic (0..1 de la imagen)
+let started = true, current = null, hub = null, hover = null, origin = null;   // origin: punto exacto del clic (0..1 de la imagen)
 let W = 0, H = 0, left = 0, top = 0;
 let cx = (F.x0 + F.x1)/2, cy = (F.y0 + F.y1)/2;   // punto de la imagen que queda en el centro (en móvil se arrastra)
 
@@ -213,8 +204,6 @@ S.forEach(s => { const a = document.createElement('article'), h = document.creat
   a.append(h, d); lista.append(a) });
 const openLista = () => { lista.classList.add('open'); lista.scrollTop = 0 };
 $('cerrarLista').onclick = () => lista.classList.remove('open');
-$('entrar').onclick = () => { $('aviso').remove(); started = true };
-$('entrarLista').onclick = () => { $('aviso').remove(); started = true; openLista() };
 
 /* ---------- ratón ---------- */
 addEventListener('pointermove', e => {
@@ -242,10 +231,10 @@ stage.addEventListener('pointercancel', () => { drag = null; stage.classList.rem
 
 /* ---------- arranque ---------- */
 function ready() {
-  $('loading').remove(); $('aviso').hidden = false; $('entrar').focus();
+  $('loading').remove();
   stage.classList.add('drag'); layout(); stage.offsetWidth; stage.classList.remove('drag');   // primer encuadre sin animación
   const demo = new URLSearchParams(location.search).get('demo');   // ?demo=h3 (cursor sobre el 1º póster del 3) · ?demo=c3 (texto abierto)
-  if (demo) { $('aviso').remove(); started = true;
+  if (demo) {
     const m = /^([hc])(\d+)$/.exec(demo);
     if (m) { const p = P.find(q => q.id === +m[2]);
       if (m[1] === 'c') openSection(p.id, p, {u: (p.x0 + p.x1)/2, v: (p.y0 + p.y1)/2}); else { hover = p; placeLift(); showBubble(p) } } }
