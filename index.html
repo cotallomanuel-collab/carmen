@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Byakkoya · guía interactiva</title>
+<style>
+  :root{--ink:#111;--paper:#fff;--mono:"DejaVu Sans Mono",Menlo,Consolas,"Liberation Mono","Courier New",monospace}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#c8c7c5;color:var(--ink);font:13px/1.45 var(--mono);-webkit-text-size-adjust:100%}
+  /* pared */
+  #stage{position:fixed;left:0;top:0;transition:left .55s cubic-bezier(.2,.8,.2,1),top .55s cubic-bezier(.2,.8,.2,1),width .55s cubic-bezier(.2,.8,.2,1),height .55s cubic-bezier(.2,.8,.2,1);touch-action:none}
+  #stage.drag{transition:none}
+  #wallimg{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;filter:brightness(1.1) contrast(1.03)}
+  /* póster que "sale" un poco al pasar por encima */
+  #lift{position:absolute;pointer-events:none;background-repeat:no-repeat;filter:brightness(1.1) contrast(1.03);opacity:0;transform:none;box-shadow:0 0 0 rgb(0 0 0 / 0);transition:opacity .15s,transform .2s ease-out,box-shadow .2s ease-out}
+  #lift.on{opacity:1;transform:translate(-1px,-2px) scale(1.018);box-shadow:2px 5px 12px rgb(0 0 0 / .22)}
+  /* conexiones tipo patch de Pure Data */
+  #net{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+  #net line{stroke:var(--ink);stroke-width:1;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .6s cubic-bezier(.3,.7,.2,1)}
+  #net.on line{stroke-dashoffset:0}
+  #net .box{fill:none;stroke:var(--ink);stroke-width:1;opacity:0;transition:opacity .3s .2s}
+  #net .io{fill:var(--ink);opacity:0;transition:opacity .3s .2s}
+  #net.on .box,#net.on .io{opacity:1}
+  /* interfaz: cajas de Pd */
+  .pdbtn{font:13px var(--mono);background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:0;padding:3px 8px;cursor:pointer;line-height:1.3}
+  .pdbtn:hover,.pdbtn:focus-visible{background:var(--ink);color:var(--paper);outline:none}
+  /* bocadillo: ventana de comentario de Pd */
+  #bubble{position:fixed;z-index:7;pointer-events:none;width:250px;opacity:0;transition:opacity .12s}
+  #bubble.on{opacity:1}
+  #bubble .lbl{display:inline-block;font-size:12px;padding:0 2px 2px}
+  #bubble .box{background:var(--paper);border:1px solid var(--ink);padding:5px 7px 6px;font-size:12.5px;line-height:1.4}
+  #bubble .txt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+  /* panel de texto: ventana de Pd */
+  #panel{position:fixed;z-index:8;right:14px;top:56px;bottom:14px;width:min(420px,calc(100vw - 28px));background:var(--paper);border:1px solid var(--ink);display:flex;flex-direction:column;transform:translateX(calc(100% + 30px));transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+  #panel.open{transform:none}
+  #panel .bar{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--ink);padding:4px 6px 4px 9px;flex:none}
+  #panel .bar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #pBody{overflow-y:auto;padding:12px 14px 20px;font-size:13.5px;line-height:1.6;flex:1}
+  #pBody p{margin:0 0 1.1em}
+  #nav{display:flex;gap:6px;border-top:1px solid var(--ink);padding:6px;flex:none}
+  /* aviso y lista */
+  #aviso,#loading{position:fixed;inset:0;z-index:21;display:grid;place-items:center;background:#c8c7c5;padding:20px}
+  #loading{z-index:22}
+  #aviso .win,#loading .win{background:var(--paper);border:1px solid var(--ink);max-width:440px}
+  .win .bar{border-bottom:1px solid var(--ink);padding:3px 9px}
+  .win .in{padding:12px 14px}
+  .win p{margin:0 0 12px}
+  #lista{position:fixed;inset:0;z-index:30;background:var(--paper);overflow-y:auto;padding:56px 18px 60px;display:none}
+  #lista.open{display:block}
+  #lista article{max-width:680px;margin:0 auto 34px;border:1px solid var(--ink)}
+  #lista h2{font:13px var(--mono);margin:0;padding:3px 9px;border-bottom:1px solid var(--ink)}
+  #lista article div{padding:10px 14px}
+  #lista p{margin:0 0 1em;font-size:13.5px;line-height:1.6}
+  #lista .pdbtn.cerrar{position:fixed;right:12px;top:12px}
+  @media (max-width:700px){
+    #panel{left:8px;right:8px;width:auto;top:auto;bottom:8px;height:48vh;transform:translateY(calc(100% + 20px))}
+    #pBody{font-size:13px}
+  }
+  @media (prefers-reduced-motion:reduce){#stage,#panel,#lift,#net line{transition:none}}
+</style>
+</head>
+<body>
+<div id="loading"><div class="win"><div class="bar">cargando…</div></div></div>
+<div id="aviso" hidden>
+  <div class="win" role="dialog" aria-labelledby="avisoT">
+    <div class="bar" id="avisoT">antes de entrar</div>
+    <div class="in">
+      <p>Esta guía incluye imágenes y textos que hablan de violencia, muerte y sexo. Puedes leerlo todo como lista de texto si prefieres no ver las imágenes.</p>
+      <button class="pdbtn" id="entrar">entrar</button> <button class="pdbtn" id="entrarLista">leer como lista</button>
+    </div>
+  </div>
+</div>
+
+<div id="stage">
+  <img id="wallimg" src="pared_completa.jpg" alt="Pared de pósters de la habitación de Byakkoya" draggable="false">
+  <div id="lift"></div>
+  <svg id="net" aria-hidden="true"></svg>
+</div>
+
+<div id="bubble" aria-hidden="true"><span class="lbl"></span><div class="box"><span class="txt"></span></div></div>
+
+<aside id="panel" aria-live="polite" aria-labelledby="pTitle">
+  <div class="bar"><span id="pTitle"></span><button class="pdbtn" id="cerrar" aria-label="Cerrar texto">x</button></div>
+  <div id="pBody"></div>
+  <div id="nav"><button class="pdbtn" id="prev" aria-label="Apartado anterior">&lt; anterior</button><button class="pdbtn" id="next" aria-label="Apartado siguiente">siguiente &gt;</button></div>
+</aside>
+<section id="lista" aria-label="Todos los textos"><button class="pdbtn cerrar" id="cerrarLista">cerrar</button></section>
+
+<script src="data.js"></script>
+<script src="posters.js"></script>
+<script>
+(() => {
+const S = window.SECTIONS, L = window.LIENZO, ASPECT = L.h / L.w;
+const $ = id => document.getElementById(id);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isMob = () => innerWidth < 700;
+const touchUI = matchMedia('(pointer: coarse)').matches;
+
+// pósters en coordenadas de la imagen (0..1)
+const P = window.POSTERS.map(p => { const [a, b, c, d] = p.r;
+  return {id: p.id, x0: (L.padl + a)/L.w, y0: (L.padt + b)/L.h, x1: (L.padl + c)/L.w, y1: (L.padt + d)/L.h, area: (c - a)*(d - b)} });
+// caja de todos los pósters (encuadre)
+const F = {x0: Math.min(...P.map(p => p.x0)) - 0.01, y0: Math.min(...P.map(p => p.y0)) - 0.012,
+           x1: Math.max(...P.map(p => p.x1)) + 0.01, y1: Math.max(...P.map(p => p.y1)) + 0.012};
+
+const stage = $('stage'), img = $('wallimg'), lift = $('lift'), net = $('net'), bubble = $('bubble'), panel = $('panel'), lista = $('lista');
+let started = false, current = null, hub = null, hover = null, origin = null;   // origin: punto exacto del clic (0..1 de la imagen)
+let W = 0, H = 0, left = 0, top = 0;
+let cx = (F.x0 + F.x1)/2, cy = (F.y0 + F.y1)/2;   // punto de la imagen que queda en el centro (en móvil se arrastra)
+
+/* ---------- encuadre ---------- */
+function area() {
+  const mob = isMob(), open = !!current;
+  return {aw: innerWidth - (open && !mob ? Math.min(420, innerWidth - 28) + 28 : 0), ah: innerHeight - (open && mob ? innerHeight*0.48 + 16 : 0)};
+}
+function layout() {
+  const mob = isMob(), {aw, ah} = area(), fw = F.x1 - F.x0, fh = (F.y1 - F.y0)*ASPECT;
+  let sc = mob ? (ah*0.74)/fh                              // móvil: pósters grandes, se arrastra para ver el resto
+               : Math.min(aw*0.95/fw, ah*0.9/fh);           // escritorio: todos los pósters a la vista
+  sc = Math.max(sc, innerWidth, innerHeight/ASPECT);         // la pared siempre cubre la pantalla
+  W = sc; H = sc*ASPECT;
+  if (!mob) { cx = (F.x0 + F.x1)/2; cy = (F.y0 + F.y1)/2 }     // escritorio: siempre centrado en los pósters
+  left = aw/2 - cx*W; top = ah/2 - cy*H;
+  const minTop = mob && current ? Math.min(innerHeight - H, ah - H) : innerHeight - H;   // en móvil con el texto abierto basta cubrir la parte visible
+  left = Math.min(0, Math.max(innerWidth - W, left)); top = Math.min(0, Math.max(minTop, top));
+  cx = (aw/2 - left)/W; cy = (ah/2 - top)/H;               // si se ha topado con un borde
+  Object.assign(stage.style, {width: W + 'px', height: H + 'px', left: left + 'px', top: top + 'px'});
+  lift.style.backgroundSize = `${W}px ${H}px`;
+  placeLift(); drawNet(false);
+}
+addEventListener('resize', () => { stage.classList.add('drag'); layout(); stage.offsetWidth; stage.classList.remove('drag') });
+
+/* ---------- póster bajo el puntero ---------- */
+function pick(x, y) {
+  const u = (x - left)/W, v = (y - top)/H; let best = null;
+  for (const p of P) if (u >= p.x0 && u <= p.x1 && v >= p.y0 && v <= p.y1 && (!best || p.area < best.area)) best = p;
+  return best;
+}
+function placeLift() {
+  const p = hover || hub;
+  if (!p) { lift.classList.remove('on'); return }
+  Object.assign(lift.style, {left: p.x0*W + 'px', top: p.y0*H + 'px', width: (p.x1 - p.x0)*W + 'px', height: (p.y1 - p.y0)*H + 'px',
+    backgroundImage: `url(${img.currentSrc || img.src})`, backgroundPosition: `${-p.x0*W}px ${-p.y0*H}px`});
+  lift.classList.add('on');
+}
+
+/* ---------- conexiones (Pure Data, minimal) ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const el = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e };
+function drawNet(animate = true) {
+  net.replaceChildren(); if (!current || !hub) { net.classList.remove('on'); return }
+  if (animate) net.classList.remove('on');
+  net.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const group = P.filter(p => p.id === current);
+  const o = origin ? {x: origin.u*W, y: origin.v*H} : {x: hub.x0*W + 6, y: hub.y1*H + 3};   // las líneas salen de donde se ha clicado
+  const lines = [];
+  for (const p of group) {
+    const box = {x: p.x0*W - 0.5, y: p.y0*H - 0.5, width: (p.x1 - p.x0)*W + 1, height: (p.y1 - p.y0)*H + 1};
+    net.append(el('rect', {class: 'box', ...box}));
+    net.append(el('rect', {class: 'io', x: p.x0*W, y: p.y0*H - 3, width: 9, height: 3}));       // entrada
+    net.append(el('rect', {class: 'io', x: p.x0*W, y: p.y1*H, width: 9, height: 3}));           // salida
+    if (p !== hub) lines.push({x1: o.x, y1: o.y, x2: (p.x0 + p.x1)/2*W, y2: (p.y0 + p.y1)/2*H, pathLength: 1});
+  }
+  lines.forEach(l => net.append(el('line', l)));
+  if (animate && !reduce) requestAnimationFrame(() => requestAnimationFrame(() => net.classList.add('on'))); else net.classList.add('on');
+}
+
+/* ---------- bocadillo (comentario de Pd) ---------- */
+let bubbleFor = null;
+function showBubble(p) {
+  if (isMob() || touchUI) return;
+  const sec = S.find(s => s.id === p.id);
+  if (bubbleFor !== p) {
+    bubbleFor = p;
+    bubble.querySelector('.lbl').textContent = sec.title.toLowerCase();
+    bubble.querySelector('.txt').textContent = sec.paragraphs[0];
+  }
+  bubble.classList.add('on');
+  const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
+  const r = {l: left + p.x0*W, t: top + p.y0*H, r: left + p.x1*W, b: top + p.y1*H};
+  // como en el boceto: pegado a una esquina del póster, pisándolo solo un poco; se prueba por orden hasta que quepa
+  const cands = [[r.r - 22, r.t - bh + 14], [r.l - bw + 22, r.t - bh + 14], [r.r - 14, r.t + 12], [r.l - bw + 14, r.t + 12], [r.r - 22, r.b - 14], [r.l - bw + 22, r.b - 14]];
+  const fits = ([x, y]) => x >= 10 && x + bw <= innerWidth - 10 && y >= 50 && y + bh <= innerHeight - 40;
+  let [x, y] = cands.find(fits) || cands[2];
+  bubble.style.left = Math.max(10, Math.min(innerWidth - bw - 10, x)) + 'px';
+  bubble.style.top = Math.max(50, Math.min(innerHeight - bh - 40, y)) + 'px';
+}
+const hideBubble = () => { bubble.classList.remove('on'); bubbleFor = null };
+
+/* ---------- texto ---------- */
+function openSection(id, from, pt) {
+  origin = pt || null;
+  const sec = S.find(s => s.id === id); if (!sec) return;
+  current = id; hub = from || P.find(p => p.id === id); hover = null; hideBubble();
+  $('pTitle').textContent = sec.title.toLowerCase();
+  $('pBody').replaceChildren(...sec.paragraphs.map(t => { const q = document.createElement('p'); q.textContent = t; return q }));
+  $('pBody').scrollTop = 0; panel.classList.add('open');
+  if (isMob()) { cx = (hub.x0 + hub.x1)/2; cy = (hub.y0 + hub.y1)/2 }    // en móvil, el póster pulsado queda a la vista
+  layout(); drawNet(true);
+}
+function closeText() { current = null; hub = null; origin = null; if (!isMob()) { cx = (F.x0 + F.x1)/2; cy = (F.y0 + F.y1)/2 } panel.classList.remove('open'); layout() }
+const step = d => { const i = S.findIndex(s => s.id === current); openSection(S[(i + d + S.length) % S.length].id) };
+$('cerrar').onclick = closeText; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (lista.classList.contains('open')) lista.classList.remove('open'); else if (current) closeText() }
+  if (current && e.key === 'ArrowRight') step(1); if (current && e.key === 'ArrowLeft') step(-1);
+});
+
+/* ---------- lista (accesibilidad) y aviso ---------- */
+S.forEach(s => { const a = document.createElement('article'), h = document.createElement('h2'), d = document.createElement('div');
+  h.textContent = s.title.toLowerCase(); s.paragraphs.forEach(t => { const q = document.createElement('p'); q.textContent = t; d.append(q) });
+  a.append(h, d); lista.append(a) });
+const openLista = () => { lista.classList.add('open'); lista.scrollTop = 0 };
+$('cerrarLista').onclick = () => lista.classList.remove('open');
+$('entrar').onclick = () => { $('aviso').remove(); started = true };
+$('entrarLista').onclick = () => { $('aviso').remove(); started = true; openLista() };
+
+/* ---------- ratón ---------- */
+addEventListener('pointermove', e => {
+  if (!started || e.pointerType !== 'mouse') return;
+  const p = pick(e.clientX, e.clientY);
+  if (p !== hover) { hover = p; placeLift() }
+  document.body.style.cursor = p ? 'pointer' : 'default';
+  if (p && p.id !== current) showBubble(p); else hideBubble();
+});
+
+/* ---------- toque: arrastrar para mirar, tocar para abrir ---------- */
+let drag = null;
+stage.addEventListener('pointerdown', e => { if (!started) return; drag = {x: e.clientX, y: e.clientY, cx, cy, moved: false}; stage.setPointerCapture(e.pointerId) });
+stage.addEventListener('pointermove', e => {
+  if (!drag || e.pointerType === 'mouse') return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) > 8) { drag.moved = true; stage.classList.add('drag') }
+  if (drag.moved) { cx = drag.cx - dx/W; cy = drag.cy - dy/H; layout() }
+});
+stage.addEventListener('pointerup', e => {
+  const d = drag; drag = null; stage.classList.remove('drag'); if (!started || !d || d.moved) return;
+  const p = pick(e.clientX, e.clientY); if (p) openSection(p.id, p, {u: (e.clientX - left)/W, v: (e.clientY - top)/H});
+});
+stage.addEventListener('pointercancel', () => { drag = null; stage.classList.remove('drag') });
+
+/* ---------- arranque ---------- */
+function ready() {
+  $('loading').remove(); $('aviso').hidden = false; $('entrar').focus();
+  stage.classList.add('drag'); layout(); stage.offsetWidth; stage.classList.remove('drag');   // primer encuadre sin animación
+  const demo = new URLSearchParams(location.search).get('demo');   // ?demo=h3 (cursor sobre el 1º póster del 3) · ?demo=c3 (texto abierto)
+  if (demo) { $('aviso').remove(); started = true;
+    const m = /^([hc])(\d+)$/.exec(demo);
+    if (m) { const p = P.find(q => q.id === +m[2]);
+      if (m[1] === 'c') openSection(p.id, p, {u: (p.x0 + p.x1)/2, v: (p.y0 + p.y1)/2}); else { hover = p; placeLift(); showBubble(p) } } }
+}
+if (img.complete && img.naturalWidth) ready(); else img.addEventListener('load', ready);
+})();
+</script>
+</body>
+</html>
