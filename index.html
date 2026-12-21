@@ -2,24 +2,27 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Byakkoya · guía interactiva</title>
 <style>
   :root{--ink:#111;--paper:#fff;--mono:"DejaVu Sans Mono",Menlo,Consolas,"Liberation Mono","Courier New",monospace}
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;overflow:hidden;background:#c8c7c5;color:var(--ink);font:13px/1.45 var(--mono);-webkit-text-size-adjust:100%}
+  html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;background:#bebdbd;color:var(--ink);font:13px/1.45 var(--mono);-webkit-text-size-adjust:100%}
   /* pared */
   #stage{position:fixed;left:0;top:0;transition:left .55s cubic-bezier(.2,.8,.2,1),top .55s cubic-bezier(.2,.8,.2,1),width .55s cubic-bezier(.2,.8,.2,1),height .55s cubic-bezier(.2,.8,.2,1);touch-action:none}
   #stage.drag{transition:none}
+  /* móvil: cámara por transform (zoom y arrastre fluidos) */
+  #stage.cam{transition:none;transform-origin:0 0;will-change:transform}
+  #stage.cam #wallimg{-webkit-mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent),linear-gradient(180deg,transparent,#000 4%,#000 96%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent),linear-gradient(180deg,transparent,#000 4%,#000 96%,transparent);mask-composite:intersect}
   #wallimg{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;filter:brightness(1.1) contrast(1.03)}
   /* póster que "sale" un poco al pasar por encima */
   #lift{position:absolute;pointer-events:none;background-repeat:no-repeat;filter:brightness(1.1) contrast(1.03);opacity:0;transform:none;box-shadow:0 0 0 rgb(0 0 0 / 0);transition:opacity .15s,transform .2s ease-out,box-shadow .2s ease-out}
   #lift.on{opacity:1;transform:translate(-1px,-2px) scale(1.018);box-shadow:2px 5px 12px rgb(0 0 0 / .22)}
   /* conexiones tipo patch de Pure Data */
   #net{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-  #net line{stroke:var(--ink);stroke-width:1;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .6s cubic-bezier(.3,.7,.2,1)}
+  #net line{stroke:var(--ink);stroke-width:var(--sw,1);stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .6s cubic-bezier(.3,.7,.2,1)}
   #net.on line{stroke-dashoffset:0}
-  #net .box{fill:none;stroke:var(--ink);stroke-width:1;opacity:0;transition:opacity .3s .2s}
+  #net .box{fill:none;stroke:var(--ink);stroke-width:var(--sw,1);opacity:0;transition:opacity .3s .2s}
   #net .io{fill:var(--ink);opacity:0;transition:opacity .3s .2s}
   #net.on .box,#net.on .io{opacity:1}
   /* interfaz: cajas de Pd */
@@ -34,9 +37,10 @@
   /* panel de texto: ventana de Pd */
   #panel{position:fixed;z-index:8;right:14px;top:56px;bottom:14px;width:min(420px,calc(100vw - 28px));background:var(--paper);border:1px solid var(--ink);display:flex;flex-direction:column;transform:translateX(calc(100% + 30px));transition:transform .45s cubic-bezier(.2,.8,.2,1)}
   #panel.open{transform:none}
+  #panel .bar{touch-action:none}
   #panel .bar{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--ink);padding:4px 6px 4px 9px;flex:none}
   #panel .bar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #pBody{overflow-y:auto;padding:12px 14px 20px;font-size:13.5px;line-height:1.6;flex:1}
+  #pBody{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:12px 14px 20px;font-size:13.5px;line-height:1.6;flex:1}
   #pBody p{margin:0 0 1.1em}
   #nav{display:flex;gap:6px;border-top:1px solid var(--ink);padding:6px;flex:none}
   /* aviso y lista */
@@ -54,7 +58,7 @@
   #lista p{margin:0 0 1em;font-size:13.5px;line-height:1.6}
   #lista .pdbtn.cerrar{position:fixed;right:12px;top:12px}
   @media (max-width:700px){
-    #panel{left:8px;right:8px;width:auto;top:auto;bottom:8px;height:48vh;transform:translateY(calc(100% + 20px))}
+    #panel{left:8px;right:8px;width:auto;top:auto;bottom:8px;height:48vh;height:48dvh;transform:translateY(calc(100% + 20px))}
     #pBody{font-size:13px}
   }
   @media (prefers-reduced-motion:reduce){#stage,#panel,#lift,#net line{transition:none}}
@@ -101,38 +105,103 @@ let W = 0, H = 0, left = 0, top = 0;
 let cx = (F.x0 + F.x1)/2, cy = (F.y0 + F.y1)/2;   // punto de la imagen que queda en el centro (en móvil se arrastra)
 
 /* ---------- encuadre ---------- */
+const SW = L.w, SH = L.h;                      // móvil: la capa mide siempre lo mismo y se mueve/escala con transform
+let cam = false, camInit = false, zDraw = 1, sw = SW, sh = SH, raf = 0;
+const vel = {x: 0, y: 0};
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 function area() {
   const mob = isMob(), open = !!current;
   return {aw: innerWidth - (open && !mob ? Math.min(420, innerWidth - 28) + 28 : 0), ah: innerHeight - (open && mob ? innerHeight*0.48 + 16 : 0)};
 }
+function zoomLimits() {            // ancho de la pared (px) mínimo / de entrada / máximo
+  const fw = F.x1 - F.x0, fh = (F.y1 - F.y0)*ASPECT;
+  const entry = Math.min(innerHeight*0.74/fh, SW), fit = Math.min(innerWidth*0.96/fw, innerHeight*0.94/fh);
+  return {min: Math.min(fit, entry), entry, max: Math.max(SW, entry*1.5)};
+}
+function bounds(Wv) {              // posiciones permitidas de la pared (la pared no deja huecos; si es más pequeña que la pantalla, se centra)
+  const {aw, ah} = area(), Hv = Wv*ASPECT;
+  return {x: Wv <= aw ? [(aw - Wv)/2, (aw - Wv)/2] : [aw - Wv, 0], y: Hv <= ah ? [(ah - Hv)/2, (ah - Hv)/2] : [ah - Hv, 0]};
+}
+const rub = (v, [lo, hi]) => v < lo ? lo - (lo - v)*0.35 : v > hi ? hi + (v - hi)*0.35 : v;   // goma elástica en los bordes
+function applyCam() {
+  H = W*ASPECT; const z = W/SW;
+  stage.style.transform = `translate3d(${left}px,${top}px,0) scale(${z})`;
+  net.style.setProperty('--sw', (1/z).toFixed(3));
+}
 function layout() {
-  const mob = isMob(), {aw, ah} = area(), fw = F.x1 - F.x0, fh = (F.y1 - F.y0)*ASPECT;
-  let sc = mob ? (ah*0.74)/fh                              // móvil: pósters grandes, se arrastra para ver el resto
-               : Math.min(aw*0.95/fw, ah*0.9/fh);           // escritorio: todos los pósters a la vista
+  cam = isMob(); stage.classList.toggle('cam', cam);
+  const {aw, ah} = area();
+  if (cam) {
+    sw = SW; sh = SH; const lim = zoomLimits();
+    if (!camInit) { W = lim.entry; left = aw/2 - (F.x0 + F.x1)/2*W; top = ah/2 - (F.y0 + F.y1)/2*W*ASPECT; camInit = true }
+    W = clamp(W, lim.min, lim.max); H = W*ASPECT;
+    const b = bounds(W); left = clamp(left, ...b.x); top = clamp(top, ...b.y);
+    Object.assign(stage.style, {width: SW + 'px', height: SH + 'px', left: '0px', top: '0px'});
+    zDraw = W/SW; applyCam(); placeLift(); drawNet(false); return;
+  }
+  const fw = F.x1 - F.x0, fh = (F.y1 - F.y0)*ASPECT;
+  let sc = Math.min(aw*0.95/fw, ah*0.9/fh);                  // escritorio: todos los pósters a la vista
   sc = Math.max(sc, innerWidth, innerHeight/ASPECT);         // la pared siempre cubre la pantalla
-  W = sc; H = sc*ASPECT;
-  if (!mob) { cx = (F.x0 + F.x1)/2; cy = (F.y0 + F.y1)/2 }     // escritorio: siempre centrado en los pósters
+  W = sc; H = sc*ASPECT; sw = W; sh = H; zDraw = 1; stage.style.transform = '';
+  cx = (F.x0 + F.x1)/2; cy = (F.y0 + F.y1)/2;                // escritorio: siempre centrado en los pósters
   left = aw/2 - cx*W; top = ah/2 - cy*H;
-  const minTop = mob && current ? Math.min(innerHeight - H, ah - H) : innerHeight - H;   // en móvil con el texto abierto basta cubrir la parte visible
-  left = Math.min(0, Math.max(innerWidth - W, left)); top = Math.min(0, Math.max(minTop, top));
-  cx = (aw/2 - left)/W; cy = (ah/2 - top)/H;               // si se ha topado con un borde
+  left = Math.min(0, Math.max(innerWidth - W, left)); top = Math.min(0, Math.max(innerHeight - H, top));
   Object.assign(stage.style, {width: W + 'px', height: H + 'px', left: left + 'px', top: top + 'px'});
-  lift.style.backgroundSize = `${W}px ${H}px`;
+  net.style.removeProperty('--sw');
   placeLift(); drawNet(false);
 }
 addEventListener('resize', () => { stage.classList.add('drag'); layout(); stage.offsetWidth; stage.classList.remove('drag') });
 
+/* ---------- cámara móvil: animación, inercia y rebote ---------- */
+const finish = () => { zDraw = W/SW; if (current) drawNet(false) };
+function animTo(Wt, lt, tt, dur) {           // vuelo suave hasta una posición de cámara
+  cancelAnimationFrame(raf);
+  if (reduce || !dur) { W = Wt; left = lt; top = tt; applyCam(); finish(); return }
+  const {aw, ah} = area(), a = {W, x: (aw/2 - left)/W, y: (ah/2 - top)/H}, b = {W: Wt, x: (aw/2 - lt)/Wt, y: (ah/2 - tt)/(Wt*ASPECT)}, t0 = performance.now();
+  const f = now => { const k = Math.min(1, (now - t0)/dur), e = 1 - Math.pow(1 - k, 3);
+    W = a.W*Math.pow(b.W/a.W, e); const x = a.x + (b.x - a.x)*e, y = a.y + (b.y - a.y)*e;
+    left = aw/2 - x*W; top = ah/2 - y*W*ASPECT; applyCam();
+    if (k < 1) raf = requestAnimationFrame(f); else finish() };
+  raf = requestAnimationFrame(f);
+}
+function settle(ax, ay) {                    // al soltar: inercia + vuelta a los límites
+  cancelAnimationFrame(raf); let last = performance.now();
+  const f = now => {
+    const dt = Math.min(48, now - last); last = now; const lim = zoomLimits(); let busy = false;
+    const Wt = clamp(W, lim.min, lim.max);
+    if (Math.abs(Math.log(Wt/W)) > 0.003) { const u = (ax - left)/W, v = (ay - top)/H; W *= Math.pow(Wt/W, 1 - Math.exp(-dt/80)); H = W*ASPECT; left = ax - u*W; top = ay - v*H; busy = true }
+    left += vel.x*dt; top += vel.y*dt; const fr = Math.exp(-dt/320); vel.x *= fr; vel.y *= fr;
+    if (Math.hypot(vel.x, vel.y) > 0.02) busy = true; else vel.x = vel.y = 0;
+    const b = bounds(W), tl = clamp(left, ...b.x), tt = clamp(top, ...b.y), k = 1 - Math.exp(-dt/70);
+    if (tl !== left) { vel.x = 0; left += (tl - left)*k; if (Math.abs(tl - left) > 0.3) busy = true; else left = tl }
+    if (tt !== top) { vel.y = 0; top += (tt - top)*k; if (Math.abs(tt - top) > 0.3) busy = true; else top = tt }
+    applyCam();
+    if (busy) raf = requestAnimationFrame(f); else finish();
+  };
+  raf = requestAnimationFrame(f);
+}
+function focusHub() {                        // al abrir un texto, la cámara se acerca al póster, en la parte que deja libre el panel
+  const {aw, ah} = area(), lim = zoomLimits();
+  const Wt = clamp(Math.min(aw*0.8/(hub.x1 - hub.x0), ah*0.62/((hub.y1 - hub.y0)*ASPECT)), lim.min, Math.min(lim.max, lim.entry*1.5)), b = bounds(Wt);   // sin pasarse de zoom: la imagen perdería nitidez
+  zDraw = Wt/SW;
+  animTo(Wt, clamp(aw/2 - (hub.x0 + hub.x1)/2*Wt, ...b.x), clamp(ah/2 - (hub.y0 + hub.y1)/2*Wt*ASPECT, ...b.y), 650);
+}
+function zoomAt(Wt, px, py, dur) {
+  const u = (px - left)/W, v = (py - top)/H, b = bounds(Wt);
+  animTo(Wt, clamp(px - u*Wt, ...b.x), clamp(py - v*Wt*ASPECT, ...b.y), dur);
+}
+
 /* ---------- póster bajo el puntero ---------- */
-function pick(x, y) {
-  const u = (x - left)/W, v = (y - top)/H; let best = null;
-  for (const p of P) if (u >= p.x0 && u <= p.x1 && v >= p.y0 && v <= p.y1 && (!best || p.area < best.area)) best = p;
+function pick(x, y, pad = 0) {
+  const u = (x - left)/W, v = (y - top)/H, pu = pad/W, pv = pad/H; let best = null;
+  for (const p of P) if (u >= p.x0 - pu && u <= p.x1 + pu && v >= p.y0 - pv && v <= p.y1 + pv && (!best || p.area < best.area)) best = p;
   return best;
 }
 function placeLift() {
   const p = hover || hub;
   if (!p) { lift.classList.remove('on'); return }
-  Object.assign(lift.style, {left: p.x0*W + 'px', top: p.y0*H + 'px', width: (p.x1 - p.x0)*W + 'px', height: (p.y1 - p.y0)*H + 'px',
-    backgroundImage: `url(${img.currentSrc || img.src})`, backgroundPosition: `${-p.x0*W}px ${-p.y0*H}px`});
+  Object.assign(lift.style, {left: p.x0*sw + 'px', top: p.y0*sh + 'px', width: (p.x1 - p.x0)*sw + 'px', height: (p.y1 - p.y0)*sh + 'px',
+    backgroundSize: `${sw}px ${sh}px`, backgroundImage: `url(${img.currentSrc || img.src})`, backgroundPosition: `${-p.x0*sw}px ${-p.y0*sh}px`});
   lift.classList.add('on');
 }
 
@@ -142,16 +211,17 @@ const el = (t, a) => { const e = document.createElementNS(NS, t); for (const k i
 function drawNet(animate = true) {
   net.replaceChildren(); if (!current || !hub) { net.classList.remove('on'); return }
   if (animate) net.classList.remove('on');
-  net.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  net.setAttribute('viewBox', `0 0 ${sw} ${sh}`);
+  const k = 1/zDraw;   // móvil: los marcadores mantienen su tamaño en pantalla
   const group = P.filter(p => p.id === current);
-  const o = origin ? {x: origin.u*W, y: origin.v*H} : {x: hub.x0*W + 6, y: hub.y1*H + 3};   // las líneas salen de donde se ha clicado
+  const o = origin ? {x: origin.u*sw, y: origin.v*sh} : {x: hub.x0*sw + 6*k, y: hub.y1*sh + 3*k};   // las líneas salen de donde se ha clicado
   const lines = [];
   for (const p of group) {
-    const box = {x: p.x0*W - 0.5, y: p.y0*H - 0.5, width: (p.x1 - p.x0)*W + 1, height: (p.y1 - p.y0)*H + 1};
+    const box = {x: p.x0*sw - 0.5*k, y: p.y0*sh - 0.5*k, width: (p.x1 - p.x0)*sw + k, height: (p.y1 - p.y0)*sh + k};
     net.append(el('rect', {class: 'box', ...box}));
-    net.append(el('rect', {class: 'io', x: p.x0*W, y: p.y0*H - 3, width: 9, height: 3}));       // entrada
-    net.append(el('rect', {class: 'io', x: p.x0*W, y: p.y1*H, width: 9, height: 3}));           // salida
-    if (p !== hub) lines.push({x1: o.x, y1: o.y, x2: (p.x0 + p.x1)/2*W, y2: (p.y0 + p.y1)/2*H, pathLength: 1});
+    net.append(el('rect', {class: 'io', x: p.x0*sw, y: p.y0*sh - 3*k, width: 9*k, height: 3*k}));       // entrada
+    net.append(el('rect', {class: 'io', x: p.x0*sw, y: p.y1*sh, width: 9*k, height: 3*k}));           // salida
+    if (p !== hub) lines.push({x1: o.x, y1: o.y, x2: (p.x0 + p.x1)/2*sw, y2: (p.y0 + p.y1)/2*sh, pathLength: 1});
   }
   lines.forEach(l => net.append(el('line', l)));
   if (animate && !reduce) requestAnimationFrame(() => requestAnimationFrame(() => net.classList.add('on'))); else net.classList.add('on');
@@ -187,10 +257,14 @@ function openSection(id, from, pt) {
   $('pTitle').textContent = sec.title.toLowerCase();
   $('pBody').replaceChildren(...sec.paragraphs.map(t => { const q = document.createElement('p'); q.textContent = t; return q }));
   $('pBody').scrollTop = 0; panel.classList.add('open');
-  if (isMob()) { cx = (hub.x0 + hub.x1)/2; cy = (hub.y0 + hub.y1)/2 }    // en móvil, el póster pulsado queda a la vista
-  layout(); drawNet(true);
+  cancelAnimationFrame(raf); vel.x = vel.y = 0;
+  if (isMob()) { cam = true; focusHub() } else layout();   // en móvil, la cámara se acerca al póster
+  drawNet(true);
 }
-function closeText() { current = null; hub = null; origin = null; if (!isMob()) { cx = (F.x0 + F.x1)/2; cy = (F.y0 + F.y1)/2 } panel.classList.remove('open'); layout() }
+function closeText() {
+  current = null; hub = null; origin = null; panel.classList.remove('open'); placeLift(); drawNet(false);
+  if (isMob()) { const lim = zoomLimits(), Wt = clamp(W, lim.min, lim.max), b = bounds(Wt); animTo(Wt, clamp(left, ...b.x), clamp(top, ...b.y), 400) } else layout();
+}
 const step = d => { const i = S.findIndex(s => s.id === current); openSection(S[(i + d + S.length) % S.length].id) };
 $('cerrar').onclick = closeText; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 addEventListener('keydown', e => {
@@ -214,20 +288,70 @@ addEventListener('pointermove', e => {
   if (p && p.id !== current) showBubble(p); else hideBubble();
 });
 
-/* ---------- toque: arrastrar para mirar, tocar para abrir ---------- */
-let drag = null;
-stage.addEventListener('pointerdown', e => { if (!started) return; drag = {x: e.clientX, y: e.clientY, cx, cy, moved: false}; stage.setPointerCapture(e.pointerId) });
+/* ---------- toque: arrastrar, pellizcar, tocar para abrir ---------- */
+const ptrs = new Map(); let g = null, lastTap = null;
+const pts = () => [...ptrs.values()];
+stage.addEventListener('pointerdown', e => {
+  if (!started) return; cancelAnimationFrame(raf); vel.x = vel.y = 0;
+  ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY}); stage.setPointerCapture(e.pointerId);
+  if (ptrs.size === 1) {
+    g = {x: e.clientX, y: e.clientY, l0: left, t0: top, t: performance.now(), moved: false, pinch: false, s: [], ax: e.clientX, ay: e.clientY};
+    if (e.pointerType !== 'mouse') { const p = pick(e.clientX, e.clientY, 10); if (p) { hover = p; placeLift() } }   // feedback al tocar
+  } else if (g && ptrs.size === 2) {
+    const [a, b] = pts(); g.pinch = true; g.moved = true; hover = null; placeLift();
+    g.d0 = Math.hypot(a.x - b.x, a.y - b.y) || 1; g.W0 = W;
+    g.ax = (a.x + b.x)/2; g.ay = (a.y + b.y)/2; g.u = (g.ax - left)/W; g.v = (g.ay - top)/H;
+  }
+});
 stage.addEventListener('pointermove', e => {
-  if (!drag || e.pointerType === 'mouse') return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (!drag.moved && Math.hypot(dx, dy) > 8) { drag.moved = true; stage.classList.add('drag') }
-  if (drag.moved) { cx = drag.cx - dx/W; cy = drag.cy - dy/H; layout() }
+  const pt = ptrs.get(e.pointerId); if (!pt || !g) return;
+  pt.x = e.clientX; pt.y = e.clientY;
+  if (g.pinch && ptrs.size >= 2) {
+    const [a, b] = pts(), lim = zoomLimits(), raw = g.W0*Math.hypot(a.x - b.x, a.y - b.y)/g.d0;
+    W = raw < lim.min ? lim.min*Math.pow(raw/lim.min, 0.4) : raw > lim.max ? lim.max*Math.pow(raw/lim.max, 0.4) : raw;   // un poco de goma pasados los límites
+    g.ax = (a.x + b.x)/2; g.ay = (a.y + b.y)/2; H = W*ASPECT;
+    const bd = bounds(W); left = rub(g.ax - g.u*W, bd.x); top = rub(g.ay - g.v*H, bd.y); applyCam(); return;
+  }
+  if (ptrs.size !== 1) return;
+  if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 8) { g.moved = true; hover = null; placeLift(); stage.classList.add('drag') }
+  if (g.moved && cam) {
+    const now = performance.now(); g.s.push({t: now, x: e.clientX, y: e.clientY}); if (g.s.length > 6) g.s.shift();
+    const bd = bounds(W); left = rub(g.l0 + e.clientX - g.x, bd.x); top = rub(g.t0 + e.clientY - g.y, bd.y); applyCam();
+  }
 });
-stage.addEventListener('pointerup', e => {
-  const d = drag; drag = null; stage.classList.remove('drag'); if (!started || !d || d.moved) return;
-  const p = pick(e.clientX, e.clientY); if (p) openSection(p.id, p, {u: (e.clientX - left)/W, v: (e.clientY - top)/H});
-});
-stage.addEventListener('pointercancel', () => { drag = null; stage.classList.remove('drag') });
+function release(e, cancelled) {
+  if (!ptrs.delete(e.pointerId) || !g) return;
+  if (ptrs.size === 1 && g.pinch) {          // queda un dedo: sigue arrastrando desde ahí
+    const r = pts()[0]; g.pinch = false; g.x = r.x; g.y = r.y; g.l0 = left; g.t0 = top; g.s = []; return;
+  }
+  if (ptrs.size) return;
+  const d = g; g = null; stage.classList.remove('drag'); hover = null; placeLift();
+  if (!started || cancelled) { if (cam) settle(d.ax, d.ay); return }
+  if (!d.moved && performance.now() - d.t < 600) {
+    const p = pick(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0 : 10);
+    if (p) { lastTap = null; openSection(p.id, p, {u: (e.clientX - left)/W, v: (e.clientY - top)/H}); return }
+    if (cam) {                               // doble toque en la pared: acerca o vuelve a la vista de entrada
+      const now = performance.now(), lim = zoomLimits();
+      if (lastTap && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+        lastTap = null; zoomAt(W < lim.entry*0.95 ? lim.entry : W < lim.max*0.8 ? Math.min(lim.max, W*2.2) : lim.entry, e.clientX, e.clientY, 350);
+      } else lastTap = {t: now, x: e.clientX, y: e.clientY};
+    }
+    return;
+  }
+  if (!cam) return;
+  const s = d.s.filter(q => performance.now() - q.t < 90);   // velocidad de los últimos ~90 ms
+  if (s.length > 1) { const f = s[0], l = s[s.length - 1], dt = Math.max(1, l.t - f.t); vel.x = clamp((l.x - f.x)/dt, -3, 3); vel.y = clamp((l.y - f.y)/dt, -3, 3) }
+  settle(d.ax, d.ay);
+}
+stage.addEventListener('pointerup', e => release(e, false));
+stage.addEventListener('pointercancel', e => release(e, true));
+
+/* panel en móvil: deslizar la barra hacia abajo para cerrar */
+{ const bar = panel.querySelector('.bar'); let sy = null;
+  bar.addEventListener('pointerdown', e => { if (!isMob() || e.target.closest('button')) return; sy = e.clientY; bar.setPointerCapture(e.pointerId); panel.style.transition = 'none' });
+  bar.addEventListener('pointermove', e => { if (sy !== null) panel.style.transform = `translateY(${Math.max(0, e.clientY - sy)}px)` });
+  const end = e => { if (sy === null) return; const d = e.clientY - sy; sy = null; panel.style.transition = ''; panel.style.transform = ''; if (d > 70) closeText() };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end); }
 
 /* ---------- arranque ---------- */
 function ready() {
