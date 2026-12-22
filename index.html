@@ -12,6 +12,7 @@
   #stage{position:fixed;left:0;top:0;transition:left .55s cubic-bezier(.2,.8,.2,1),top .55s cubic-bezier(.2,.8,.2,1),width .55s cubic-bezier(.2,.8,.2,1),height .55s cubic-bezier(.2,.8,.2,1);touch-action:none}
   #stage.drag{transition:none}
   /* móvil: cámara por transform (zoom y arrastre fluidos) */
+  #stage.cam #net{filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1.5px #fff)}   /* contorno claro: las líneas se leen también sobre pósters oscuros */
   #stage.cam{transition:none;transform-origin:0 0;will-change:transform}
   #stage.cam #wallimg{-webkit-mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent),linear-gradient(180deg,transparent,#000 4%,#000 96%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent),linear-gradient(180deg,transparent,#000 4%,#000 96%,transparent);mask-composite:intersect}
   #wallimg{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;filter:brightness(1.1) contrast(1.03)}
@@ -126,7 +127,7 @@ const rub = (v, [lo, hi]) => v < lo ? lo - (lo - v)*0.35 : v > hi ? hi + (v - hi
 function applyCam() {
   H = W*ASPECT; const z = W/SW;
   stage.style.transform = `translate3d(${left}px,${top}px,0) scale(${z})`;
-  net.style.setProperty('--sw', (1/z).toFixed(3));
+  net.style.setProperty('--sw', (1.4/z).toFixed(3));
 }
 function layout() {
   cam = isMob(); stage.classList.toggle('cam', cam);
@@ -180,11 +181,12 @@ function settle(ax, ay) {                    // al soltar: inercia + vuelta a lo
   };
   raf = requestAnimationFrame(f);
 }
-function focusHub() {                        // al abrir un texto, la cámara se acerca al póster, en la parte que deja libre el panel
-  const {aw, ah} = area(), lim = zoomLimits();
-  const Wt = clamp(Math.min(aw*0.8/(hub.x1 - hub.x0), ah*0.62/((hub.y1 - hub.y0)*ASPECT)), lim.min, Math.min(lim.max, lim.entry*1.5)), b = bounds(Wt);   // sin pasarse de zoom: la imagen perdería nitidez
+function focusHub() {                        // al abrir un texto, la cámara encuadra todos los pósters del apartado (para que se vean las líneas), en la parte que deja libre el panel
+  const {aw, ah} = area(), lim = zoomLimits(), G = P.filter(p => p.id === current);
+  const g = {x0: Math.min(...G.map(p => p.x0)), y0: Math.min(...G.map(p => p.y0)), x1: Math.max(...G.map(p => p.x1)), y1: Math.max(...G.map(p => p.y1))};
+  const Wt = clamp(Math.min(aw*0.9/(g.x1 - g.x0), ah*0.82/((g.y1 - g.y0)*ASPECT)), lim.min, Math.min(lim.max, lim.entry*1.5)), b = bounds(Wt);
   zDraw = Wt/SW;
-  animTo(Wt, clamp(aw/2 - (hub.x0 + hub.x1)/2*Wt, ...b.x), clamp(ah/2 - (hub.y0 + hub.y1)/2*Wt*ASPECT, ...b.y), 650);
+  animTo(Wt, clamp(aw/2 - (g.x0 + g.x1)/2*Wt, ...b.x), clamp(ah/2 - (g.y0 + g.y1)/2*Wt*ASPECT, ...b.y), 650);
 }
 function zoomAt(Wt, px, py, dur) {
   const u = (px - left)/W, v = (py - top)/H, b = bounds(Wt);
